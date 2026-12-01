@@ -8,6 +8,7 @@ import json
 
 import cbor2
 import pytest
+from cryptography import x509
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
@@ -132,7 +133,12 @@ def test_denied_consent_returns_no_attributes(material):
 def test_synthetic_workflow_fails_closed(material, mode):
     root, transcript, response = _fixture()
     if mode == "wrong_root":
+        correct_root = x509.load_der_x509_certificate(root)
         root = _make_chain()[0]
+        wrong_root = x509.load_der_x509_certificate(root)
+        # Distinct DER alone is insufficient: different certificates could
+        # share the same signing key. Assert independent public keys first.
+        assert correct_root.public_key().public_numbers() != wrong_root.public_key().public_numbers()
     elif mode == "missing_root":
         root = None
     elif mode == "item_changed":
@@ -151,7 +157,13 @@ def test_synthetic_workflow_fails_closed(material, mode):
     cipher, data = _exchange(material, response)
     if mode == "ciphertext_changed":
         data = data[:-1] + bytes([data[-1] ^ 1])
-    _assert_redacted(_check_reader(cipher, data, root=root, transcript=transcript), False)
+    report = _check_reader(cipher, data, root=root, transcript=transcript)
+    _assert_redacted(report, False)
+    if mode == "wrong_root":
+        assert report["status"] == "invalid_certificate_chain"
+        assert report["issuer_auth_precheck_passed"] is False
+        assert report["presented_item_digests_verified"] is False
+        assert report["synthetic_device_signature_valid"] is False
 
 
 def test_replayed_encrypted_response_rejected(material):

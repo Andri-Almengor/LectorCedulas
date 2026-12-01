@@ -66,8 +66,11 @@ SK_DEVICE = bytes.fromhex(
 
 @pytest.fixture
 def material(monkeypatch):
-    monkeypatch.setattr(ec, "generate_private_key", lambda *_: ec.derive_private_key(2, ec.SECP256R1()))
-    return prepare_reader_session(b"mdoc:" + base64.urlsafe_b64encode(ENGAGEMENT).rstrip(b"="))
+    # Scope the deterministic test key to reader preparation ONLY. Other
+    # synthetic issuers and devices must use independent random keys.
+    with monkeypatch.context() as scoped:
+        scoped.setattr(ec, "generate_private_key", lambda *_: ec.derive_private_key(2, ec.SECP256R1()))
+        return prepare_reader_session(b"mdoc:" + base64.urlsafe_b64encode(ENGAGEMENT).rstrip(b"="))
 
 
 def _response():

@@ -20,3 +20,10 @@ Expected 12 passed. Then repeat the prior 96-test selection plus
 tests/unit/test_idc_synthetic_e2e.py (108 expected). Tests not executed by
 author in current environment. Official root and authorized presentation
 requirements remain outstanding. No merge into main.
+
+## QA26.1 — fixture isolation
+Operator reported 11 passed, 1 failed (wrong_root). The fixed QR fixture
+patched ec.generate_private_key for the whole test, so both CA certificates
+used the same test scalar. Limit the patch to prepare_reader_session;
+assert distinct CA public keys and explicit chain rejection before checking
+other flags. No runtime verifier or trust policy changes. Rerun required.
