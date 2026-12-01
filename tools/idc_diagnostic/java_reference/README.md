@@ -28,3 +28,18 @@ First run needs Maven Central access; no phone, COM5 or APK.
 These tests have not been executed by the author in this environment.
 They cannot establish real IDC MAC compatibility or issuer trust.
 Continue to seek official IACA and authorized presentation requirements.
+
+## QA25.1 — QR synthetic comparison
+QA25 confirmed by operator: 6 Java tests passed. New fixed synthetic QR vector,
+independently calculated with explicit CBOR framing and Python cryptography.
+Three Java and three Python tests cover QR handover null, exact session bytes,
+SKReader/SKDevice, EMacKey with a distinct static key, and MAC binding. This
+is a locally constructed vector, not an additional official ISO Annex D vector.
+No real credentials, no BLE, no changes to runtime. Java and Python new tests
+not yet run by author. Use only the fixed public test keys.
+
+```cmd
+mvn -f tools/idc_diagnostic/java_reference/pom.xml clean test
+py -m pytest tests/unit/test_idc_qr_session_reference.py -q
+```
+Expected: 9 Java tests and 3 Python tests. No change to identity trust policy.
