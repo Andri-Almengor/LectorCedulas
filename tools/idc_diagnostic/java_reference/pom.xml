@@ -15,6 +15,13 @@
       <version>1.1.0</version>
       <scope>test</scope>
     </dependency>
+    <!-- COSE-JAVA does not expose BC on its consumer classpath. -->
+    <dependency>
+      <groupId>org.bouncycastle</groupId>
+      <artifactId>bcprov-jdk18on</artifactId>
+      <version>1.87</version>
+      <scope>test</scope>
+    </dependency>
     <dependency>
       <groupId>junit</groupId>
       <artifactId>junit</artifactId>
