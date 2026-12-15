@@ -1,6 +1,7 @@
 """Read-only local QR engagement and directed BLE advertisement checks.
 
-No GATT connection, attribute request, device ID output or raw QR persistence.
+Optional GATT service discovery only; no characteristic reads/writes,
+attribute request, device ID output or raw QR persistence.
 """
 from __future__ import annotations
 
@@ -112,7 +113,7 @@ def capture_com(port: str, baudrate: int = 9600, timeout: float = 25.0) -> bytes
     raise TimeoutError("capture_timeout")
 
 
-async def observe_service(engagement: Engagement, seconds: float = 15.0) -> bool:
+async def _find_device(engagement: Engagement, seconds: float):
     from bleak import BleakScanner
 
     if engagement.service is None:
@@ -121,14 +122,98 @@ async def observe_service(engagement: Engagement, seconds: float = 15.0) -> bool
         raise ValueError("invalid_ble_timeout")
     found = asyncio.Event()
     target = str(engagement.service).lower()
+    selected = []
 
-    def detected(_device, advertisement):
-        if any(str(uid).lower() == target for uid in (advertisement.service_uuids or [])):
+    def detected(device, advertisement):
+        if not selected and any(str(uid).lower() == target for uid in (advertisement.service_uuids or [])):
+            selected.append(device)
             found.set()
 
     async with BleakScanner(detection_callback=detected, service_uuids=[target]):
         try:
             await asyncio.wait_for(found.wait(), timeout=seconds)
         except TimeoutError:
-            return False
-    return True
+            return None
+    return selected[0]
+
+
+async def observe_service(engagement: Engagement, seconds: float = 15.0) -> bool:
+    return await _find_device(engagement, seconds) is not None
+
+
+# ISO 18013-5: holder peripheral/server role, reader central/client role.
+_GATT_SUFFIX = "-a123-48ce-896b-4c76973373e6"
+_REQUIRED = {
+    "state": ("00000001" + _GATT_SUFFIX, {"notify", "write-without-response"}),
+    "client_to_server": ("00000002" + _GATT_SUFFIX, {"write-without-response"}),
+    "server_to_client": ("00000003" + _GATT_SUFFIX, {"notify"}),
+}
+
+
+async def inspect_gatt(engagement: Engagement, *, consent: bool, seconds: float = 15.0) -> dict[str, object]:
+    """Connect once and inspect service metadata, without requesting values."""
+    report: dict[str, object] = {
+        **engagement.report(),
+        "directed_ble_advertisement_observed": False,
+        "ble_connected": False,
+        "gatt_service_found": False,
+        **{name + "_properties_match": False for name in _REQUIRED},
+        "gatt_profile_matches": False,
+        "connection_closed": False,
+        "attribute_request_sent": False,
+        "status": "consent_required",
+    }
+    if consent is not True:
+        return report
+    if engagement.service is None or not engagement.peripheral:
+        report["status"] = "holder_peripheral_service_unavailable"
+        return report
+    try:
+        from bleak import BleakClient
+
+        device = await _find_device(engagement, seconds)
+        if device is None:
+            report["status"] = "advertisement_not_found"
+            return report
+        report["directed_ble_advertisement_observed"] = True
+        client = BleakClient(device, timeout=10.0)
+        async def discover():
+            async with client:
+                report["ble_connected"] = bool(client.is_connected)
+                if not client.is_connected:
+                    report["status"] = "connection_not_established"
+                    return report
+                service = client.services.get_service(str(engagement.service))
+                if service is None:
+                    report["status"] = "gatt_service_not_found"
+                    return report
+                report["gatt_service_found"] = True
+                chars = {}
+                for char in service.characteristics:
+                    chars.setdefault(str(char.uuid).lower(), []).append(char)
+                for name, (uid, required) in _REQUIRED.items():
+                    matches = chars.get(uid, [])
+                    if len(matches) == 1:
+                        properties = {str(p).lower() for p in matches[0].properties}
+                        report[name + "_properties_match"] = required <= properties
+                report["gatt_profile_matches"] = all(
+                    report[name + "_properties_match"] is True for name in _REQUIRED
+                )
+                report["status"] = ("gatt_profile_detected" if report["gatt_profile_matches"]
+                                    else "gatt_profile_incomplete")
+        try:
+            await asyncio.wait_for(discover(), timeout=15.0)
+        finally:
+            if client.is_connected:
+                try:
+                    await asyncio.wait_for(client.disconnect(), timeout=5.0)
+                except Exception:
+                    pass
+            report["connection_closed"] = not client.is_connected
+    except ImportError:
+        report["status"] = "optional_ble_dependency_missing"
+    except TimeoutError:
+        report["status"] = "gatt_timeout"
+    except Exception:
+        report["status"] = "gatt_discovery_failed"
+    return report
