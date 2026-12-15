@@ -395,5 +395,51 @@ class FragmentExchangeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(report["status"], "fragmented_disclosure_denied")
 
 
+class ReferenceTests(unittest.TestCase):
+    def setUp(self):
+        try:
+            import session_crypto  # noqa: F401
+        except ImportError:
+            self.skipTest("Install requirements-hardware.txt")
+
+    def test_published_reference_keys(self):
+        from reference_vectors import check_reference
+        report = check_reference()
+        self.assertEqual(report["status"], "reference_vector_ok")
+        for field in ("transcript_fixture_intact", "ecdh_matches_reference",
+                      "sk_reader_matches_reference", "sk_device_matches_reference",
+                      "both_roles_match_reference"):
+            self.assertTrue(report[field], field)
+        self.assertFalse(report["verified_identity"])
+
+    def test_transcript_change_changes_both_keys(self):
+        from cryptography.hazmat.primitives.asymmetric import ec
+        from reference_vectors import (
+            _DEVICE_TEST_SCALAR, _READER_TEST_SCALAR, _TRANSCRIPT,
+            _EXPECTED_READER, _EXPECTED_DEVICE,
+        )
+        from session_crypto import _derive
+        reader = ec.derive_private_key(_READER_TEST_SCALAR, ec.SECP256R1())
+        device = ec.derive_private_key(_DEVICE_TEST_SCALAR, ec.SECP256R1())
+        changed = _TRANSCRIPT[:-1] + bytes([_TRANSCRIPT[-1] ^ 1])
+        keys = _derive(reader, device.public_key(), changed)
+        self.assertNotEqual(keys[0], _EXPECTED_READER)
+        self.assertNotEqual(keys[1], _EXPECTED_DEVICE)
+
+    def test_qr_transcript_exact_cbor_bytes(self):
+        from session_crypto import _transcript
+        # Independently specified CBOR shape: tag24(bstr(array of 3)),
+        # two tagged bstr values followed by null. Fictional short input.
+        self.assertEqual(_transcript(b"a", b"b"), bytes.fromhex("d8184a83d8184161d8184162f6"))
+
+    def test_reference_failure_is_not_success(self):
+        from reference_vectors import check_reference
+        with patch("reference_vectors._EXPECTED_READER", bytes(32)):
+            report = check_reference()
+        self.assertEqual(report["status"], "reference_vector_failed")
+        self.assertFalse(report["sk_reader_matches_reference"])
+        self.assertFalse(report["production_write_allowed"])
+
+
 if __name__ == "__main__":
     unittest.main()
