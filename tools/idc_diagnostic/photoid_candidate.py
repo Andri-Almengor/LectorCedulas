@@ -11,7 +11,8 @@ import json
 from pathlib import Path
 
 from .ble_link_probe import _get_transport_options, _load_cbor
-from .ble_session_lab import _ble_exchange
+from .ble_session_lab import _ble_exchange, _flags
+from .presentation_diagnostics import summarize_presentation
 from .capture import capture_serial
 from .mdl_response_shape import empty_mdl_shape
 from .device_mac_precheck import empty_mac_precheck
@@ -55,6 +56,8 @@ def _report():
         "iaca_trust_anchor_validated": False,
         "verified_identity": False,
         "idc_verification_available": False,
+        **_flags(),
+        "presentation_stage": "not_started",
         "status": "consent_and_candidate_permission_required",
     }
 
@@ -100,6 +103,9 @@ def probe_candidate(
         if not isinstance(result, dict):
             report["status"] = "invalid_probe_result"
             return report
+        for field in _flags():
+            report[field] = result.get(field) is True
+        report["presentation_stage"] = summarize_presentation(report)
         if result.get("encrypted_reply_authenticated") is not True:
             report["status"] = "no_authenticated_candidate_response"
             return report
@@ -125,6 +131,7 @@ def probe_candidate(
             report["status"] = "candidate_document_error_not_verified"
         else:
             report["status"] = "candidate_response_inconclusive"
+        report["presentation_stage"] = summarize_presentation(report)
     except ImportError:
         report["status"] = "optional_dependency_missing"
     except TimeoutError:
