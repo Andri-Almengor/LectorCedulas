@@ -16,7 +16,8 @@ datos con Internet, pero falló offline en el entorno probado.
 Esta primera entrega es un laboratorio funcional, NO un lector IDC real
 completo. La interfaz muestra exclusivamente datos ficticios. El diagnóstico
 de hardware reconoce la forma de DeviceEngagement y observa anuncios BLE;
-no conecta GATT ni solicita atributos al teléfono. No valida el punto de
+puede examinar metadatos GATT sin leer ni escribir características,
+pero no solicita atributos al teléfono. No valida el punto de
 curva, firmas o autenticidad. No guarda QR, identificadores, nombres,
 fotografías ni credenciales. No escribe a formularios. No tiene API online.
 
@@ -102,6 +103,26 @@ de aplicaciones oficiales ni reutilizar credenciales no destinadas a DMS.
 
 ## Pruebas
 
-14 casos: 7 sin dependencias y 7 de forma QR con cbor2. Si falta cbor2,
+20 casos: 7 de demo, 7 de forma QR con cbor2 y 6 de GATT simulado. Si falta cbor2,
 los de QR se omiten, no se cuentan como aprobados. BLE/COM e interfaz
 gráfica requieren prueba física Windows. No fusionar automáticamente.
+
+
+## Segunda etapa — descubrimiento GATT
+
+Resultado del operador: 14 pruebas aprobadas y anuncio BLE dirigido observado
+con COM5. Nueva prueba opcional con un QR nuevo y consentimiento del titular:
+
+```cmd
+python app.py --port COM5 --consent --inspect-gatt
+```
+
+Comprueba servicio y propiedades obligatorias de State, Client2Server y
+Server2Client para el rol periférico del titular. Cierra la conexión al
+terminar; no lee ni escribe valores, no inicia intercambio de documentos.
+No revela identificadores del teléfono ni del servicio. No es autenticación
+de identidad. El perfil de divulgación y la autorización oficial siguen
+pendientes. Si falla, no reintentar automáticamente.
+
+Se añaden 6 pruebas simuladas (20 en total). El resultado físico GATT
+y las nuevas pruebas todavía deben confirmarse.
