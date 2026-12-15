@@ -209,5 +209,96 @@ class GattTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(report["connection_closed"])
 
 
+class CryptoTests(unittest.TestCase):
+    def setUp(self):
+        try:
+            import session_crypto
+        except ImportError:
+            self.skipTest("Install requirements-hardware.txt")
+        self.crypto = session_crypto
+
+    def test_local_preflight(self):
+        _, _, raw = self.crypto._fixture()
+        report = self.crypto.local_preflight(raw)
+        self.assertTrue(report["ephemeral_key_valid"])
+        self.assertTrue(report["session_keys_derived_locally"])
+        self.assertFalse(report["attribute_request_sent"])
+        self.assertFalse(report["verified_identity"])
+        self.assertNotIn(raw.decode(), repr(report))
+
+    def test_simulated_exchange(self):
+        report = self.crypto.simulate_exchange(consent=True)
+        self.assertTrue(report["request_authenticated"])
+        self.assertTrue(report["response_authenticated"])
+        self.assertTrue(report["simulated_disclosure"])
+        self.assertFalse(report["real_attributes_received"])
+        self.assertFalse(report["production_write_allowed"])
+
+    def test_simulated_denial(self):
+        report = self.crypto.simulate_exchange(consent=False)
+        self.assertTrue(report["response_authenticated"])
+        self.assertFalse(report["simulated_disclosure"])
+        self.assertEqual(report["status"], "synthetic_disclosure_denied")
+
+    def peers(self):
+        key, engagement, raw = self.crypto._fixture()
+        encoded, reader = self.crypto._reader(raw)
+        return reader, self.crypto._holder(key, engagement, encoded)
+
+    def test_separate_directional_keys_and_nonces(self):
+        reader, holder = self.peers()
+        self.assertNotEqual(reader._send_key, reader._receive_key)
+        self.assertEqual(reader._send_key, holder._receive_key)
+        self.assertEqual(reader._receive_key, holder._send_key)
+        self.assertEqual(reader._nonce(True), bytes(11) + b"\x01")
+        self.assertEqual(holder._nonce(True), bytes(7) + b"\x01" + bytes(3) + b"\x01")
+
+    def test_replay_blocked(self):
+        reader, holder = self.peers()
+        packet = reader.seal(b"fixture")
+        self.assertEqual(holder.open(packet), b"fixture")
+        with self.assertRaises(ValueError):
+            holder.open(packet)
+        with self.assertRaises(ValueError):
+            reader.seal(b"second")
+
+    def test_tampering_consumes_session(self):
+        from cryptography.exceptions import InvalidTag
+        reader, holder = self.peers()
+        packet = reader.seal(b"fixture")
+        bad = packet[:-1] + bytes([packet[-1] ^ 1])
+        with self.assertRaises(InvalidTag):
+            holder.open(bad)
+        with self.assertRaises(ValueError):
+            holder.open(packet)
+
+    def test_separate_sessions_not_interchangeable(self):
+        from cryptography.exceptions import InvalidTag
+        reader, _ = self.peers()
+        _, another_holder = self.peers()
+        with self.assertRaises(InvalidTag):
+            another_holder.open(reader.seal(b"fixture"))
+
+    def test_invalid_public_point_rejected(self):
+        import cbor2
+        raw = cbor2.dumps({1: 2, -1: 1, -2: bytes(32), -3: bytes(32)})
+        with self.assertRaises(ValueError):
+            self.crypto._public_key(raw)
+
+    def test_private_key_field_rejected(self):
+        import cbor2
+        key, _, _ = self.crypto._fixture()
+        data = self.crypto.decode(self.crypto._public_bytes(key.public_key()))
+        data[-4] = bytes(32)
+        with self.assertRaises(ValueError):
+            self.crypto._public_key(cbor2.dumps(data))
+
+    def test_ephemeral_reader_keys_are_fresh(self):
+        _, _, raw = self.crypto._fixture()
+        first, _ = self.crypto._reader(raw)
+        second, _ = self.crypto._reader(raw)
+        self.assertNotEqual(first, second)
+
+
 if __name__ == "__main__":
     unittest.main()
