@@ -132,7 +132,7 @@ async def _find_device(engagement: Engagement, seconds: float):
     async with BleakScanner(detection_callback=detected, service_uuids=[target]):
         try:
             await asyncio.wait_for(found.wait(), timeout=seconds)
-        except TimeoutError:
+        except (TimeoutError, asyncio.TimeoutError):
             return None
     return selected[0]
 
@@ -177,6 +177,7 @@ async def inspect_gatt(engagement: Engagement, *, consent: bool, seconds: float 
             return report
         report["directed_ble_advertisement_observed"] = True
         client = BleakClient(device, timeout=10.0)
+
         async def discover():
             async with client:
                 report["ble_connected"] = bool(client.is_connected)
@@ -212,7 +213,7 @@ async def inspect_gatt(engagement: Engagement, *, consent: bool, seconds: float 
             report["connection_closed"] = not client.is_connected
     except ImportError:
         report["status"] = "optional_ble_dependency_missing"
-    except TimeoutError:
+    except (TimeoutError, asyncio.TimeoutError):
         report["status"] = "gatt_timeout"
     except Exception:
         report["status"] = "gatt_discovery_failed"
