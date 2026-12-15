@@ -88,6 +88,7 @@ def main() -> int:
     mode.add_argument("--ports", action="store_true")
     mode.add_argument("--crypto-demo", action="store_true")
     mode.add_argument("--crypto-denied-demo", action="store_true")
+    mode.add_argument("--reference-check", action="store_true")
     mode.add_argument("--transport-demo", action="store_true")
     mode.add_argument("--transport-denied-demo", action="store_true")
     mode.add_argument("--port")
@@ -114,6 +115,11 @@ def main() -> int:
         elif args.transport_demo or args.transport_denied_demo:
             from fragment_transport import simulate_fragmented_exchange
             report = asyncio.run(simulate_fragmented_exchange(consent=args.transport_demo))
+        elif args.reference_check:
+            from reference_vectors import check_reference
+            report = check_reference()
+            print(json.dumps(report, ensure_ascii=False, indent=2))
+            return 0 if report["status"] == "reference_vector_ok" else 2
         elif args.readiness:
             report = official_readiness()
         elif args.ports:
