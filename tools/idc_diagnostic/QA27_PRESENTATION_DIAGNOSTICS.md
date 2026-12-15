@@ -44,3 +44,25 @@ incompleto, transmisión, cierre del titular, timeout, respuesta no autenticada
 y respuesta autenticada sin divulgación. AES-GCM autentica el canal, no la
 identidad. La validación de credencial se pospone para una etapa posterior,
 pero no se habilitará escritura de identidades no verificadas a Lenel.
+
+
+## QA27.1 — resultado de campo 2026-12-15
+
+El operador confirmó 58 pruebas aprobadas (0.63 s). El enlace, GATT,
+envío y AES-GCM funcionaron. La respuesta incluyó un documento mDL y
+un error por atributo (issuing_country, data_not_returned), sin namespaces
+de issuerSigned. No confundir status general 0 con divulgación.
+Se corrige la clasificación del error por atributo. Dos regresiones nuevas.
+No se conoce la causa ni se acredita autorización o identidad.
+
+Se añade una vista previa offline de CBOR con valores ficticios fijos,
+sin entrada de archivos, BLE ni escritura a formularios. Diez pruebas
+nuevas, independientes de la presentación real.
+
+```cmd
+py -m pytest tests/unit/test_idc_presentation_diagnostics.py tests/unit/test_idc_photoid_candidate.py tests/unit/test_idc_ble_session_lab.py tests/unit/test_idc_synthetic_e2e.py tests/unit/test_idc_synthetic_attribute_preview.py -q
+py -m tools.idc_diagnostic.synthetic_attribute_preview
+```
+
+70 pruebas esperadas (58 anteriores + 12). Pendiente ejecución.
+No repetir la presentación real sin aclarar autorización/perfil.
