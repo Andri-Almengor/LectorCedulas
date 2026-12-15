@@ -86,14 +86,17 @@ def main() -> int:
     mode.add_argument("--demo", action="store_true")
     mode.add_argument("--readiness", action="store_true")
     mode.add_argument("--ports", action="store_true")
+    mode.add_argument("--crypto-demo", action="store_true")
+    mode.add_argument("--crypto-denied-demo", action="store_true")
     mode.add_argument("--port")
     parser.add_argument("--consent", action="store_true", help="Titular presente autoriza inspección QR local.")
     ble_mode = parser.add_mutually_exclusive_group()
     ble_mode.add_argument("--observe-ble", action="store_true", help="Observa solamente el servicio anunciado.")
     ble_mode.add_argument("--inspect-gatt", action="store_true", help="Conecta y examina metadatos GATT.")
+    ble_mode.add_argument("--session-preflight", action="store_true", help="Valida y deriva claves localmente.")
     parser.add_argument("--baudrate", type=int, default=9600)
     args = parser.parse_args()
-    if (args.observe_ble or args.inspect_gatt) and not args.port:
+    if (args.observe_ble or args.inspect_gatt or args.session_preflight) and not args.port:
         parser.error("La prueba BLE/GATT requiere --port")
     if args.port and not args.consent:
         parser.error("--port requiere consentimiento explícito del titular")
@@ -103,6 +106,9 @@ def main() -> int:
             session.start()
             session.decide(True)
             report = session.report()
+        elif args.crypto_demo or args.crypto_denied_demo:
+            from session_crypto import simulate_exchange
+            report = simulate_exchange(consent=args.crypto_demo)
         elif args.readiness:
             report = official_readiness()
         elif args.ports:
@@ -111,9 +117,13 @@ def main() -> int:
         elif args.port:
             from hardware import capture_com, inspect_gatt, observe_service, parse_engagement
             print("Escanee un QR nuevo autorizado; no se guardará ni mostrará su contenido.", flush=True)
-            engagement = parse_engagement(capture_com(args.port, args.baudrate))
+            raw = capture_com(args.port, args.baudrate)
+            engagement = parse_engagement(raw)
             report = engagement.report()
-            if args.inspect_gatt:
+            if args.session_preflight:
+                from session_crypto import local_preflight
+                report.update(local_preflight(raw))
+            elif args.inspect_gatt:
                 report = asyncio.run(inspect_gatt(engagement, consent=args.consent))
             elif args.observe_ble:
                 report["directed_ble_advertisement_observed"] = asyncio.run(observe_service(engagement))
