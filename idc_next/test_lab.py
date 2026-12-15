@@ -116,5 +116,98 @@ class EngagementTests(unittest.TestCase):
         self.assertFalse(e.report()["verified_identity"])
 
 
+class GattTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock
+        from hardware import Engagement, _REQUIRED
+
+        self.engagement = Engagement(True, False, UUID(int=1))
+        self.device = SimpleNamespace(name="PRIVATE_TEST_NAME")
+        self.service = SimpleNamespace(characteristics=[
+            SimpleNamespace(uuid=uid, properties=list(properties))
+            for uid, properties in _REQUIRED.values()
+        ])
+        self.client = SimpleNamespace(
+            is_connected=False,
+            services=SimpleNamespace(get_service=lambda _: self.service),
+        )
+        self.client.read_gatt_char = AsyncMock(side_effect=AssertionError("forbidden read"))
+        self.client.write_gatt_char = AsyncMock(side_effect=AssertionError("forbidden write"))
+        self.client.start_notify = AsyncMock(side_effect=AssertionError("forbidden subscribe"))
+
+        owner = self
+
+        class Client:
+            def __init__(self, device, timeout):
+                assert device is owner.device
+                self.services = owner.client.services
+                self.is_connected = False
+                self.disconnect = AsyncMock(side_effect=self._close)
+
+            async def _close(self):
+                self.is_connected = False
+
+            async def __aenter__(self):
+                self.is_connected = True
+                return self
+
+            async def __aexit__(self, *_args):
+                self.is_connected = False
+
+        self.bleak = SimpleNamespace(BleakClient=Client)
+
+    async def run_probe(self, consent=True, found=True):
+        from unittest.mock import AsyncMock
+        from hardware import inspect_gatt
+
+        finder = AsyncMock(return_value=self.device if found else None)
+        with patch.dict("sys.modules", {"bleak": self.bleak}), patch("hardware._find_device", finder):
+            report = await inspect_gatt(self.engagement, consent=consent)
+        if not consent:
+            finder.assert_not_awaited()
+        return report
+
+    async def test_consent_required_before_scan(self):
+        report = await self.run_probe(consent=False)
+        self.assertEqual(report["status"], "consent_required")
+        self.assertFalse(report["ble_connected"])
+
+    async def test_profile_discovery(self):
+        report = await self.run_probe()
+        self.assertEqual(report["status"], "gatt_profile_detected")
+        self.assertTrue(report["gatt_profile_matches"])
+        self.assertTrue(report["connection_closed"])
+        self.assertFalse(report["attribute_request_sent"])
+        self.assertFalse(report["verified_identity"])
+        self.assertNotIn("PRIVATE_TEST_NAME", repr(report))
+        self.assertNotIn(str(self.engagement.service), repr(report))
+
+    async def test_no_advertisement(self):
+        report = await self.run_probe(found=False)
+        self.assertEqual(report["status"], "advertisement_not_found")
+        self.assertFalse(report["ble_connected"])
+
+    async def test_missing_service(self):
+        self.service = None
+        report = await self.run_probe()
+        self.assertEqual(report["status"], "gatt_service_not_found")
+        self.assertTrue(report["connection_closed"])
+
+    async def test_missing_property(self):
+        self.service.characteristics[0].properties = ["notify"]
+        report = await self.run_probe()
+        self.assertEqual(report["status"], "gatt_profile_incomplete")
+        self.assertFalse(report["state_properties_match"])
+        self.assertFalse(report["gatt_profile_matches"])
+        self.assertTrue(report["connection_closed"])
+
+    async def test_duplicate_characteristic(self):
+        self.service.characteristics.append(self.service.characteristics[0])
+        report = await self.run_probe()
+        self.assertFalse(report["gatt_profile_matches"])
+        self.assertTrue(report["connection_closed"])
+
+
 if __name__ == "__main__":
     unittest.main()
