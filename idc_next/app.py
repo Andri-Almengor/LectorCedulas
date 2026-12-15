@@ -88,6 +88,8 @@ def main() -> int:
     mode.add_argument("--ports", action="store_true")
     mode.add_argument("--crypto-demo", action="store_true")
     mode.add_argument("--crypto-denied-demo", action="store_true")
+    mode.add_argument("--transport-demo", action="store_true")
+    mode.add_argument("--transport-denied-demo", action="store_true")
     mode.add_argument("--port")
     parser.add_argument("--consent", action="store_true", help="Titular presente autoriza inspección QR local.")
     ble_mode = parser.add_mutually_exclusive_group()
@@ -109,6 +111,9 @@ def main() -> int:
         elif args.crypto_demo or args.crypto_denied_demo:
             from session_crypto import simulate_exchange
             report = simulate_exchange(consent=args.crypto_demo)
+        elif args.transport_demo or args.transport_denied_demo:
+            from fragment_transport import simulate_fragmented_exchange
+            report = asyncio.run(simulate_fragmented_exchange(consent=args.transport_demo))
         elif args.readiness:
             report = official_readiness()
         elif args.ports:
