@@ -14,9 +14,10 @@ def summarize_presentation(report: Mapping[str, object]) -> str:
         return report.get(name) is True
 
     if flag("encrypted_reply_authenticated"):
-        if report.get("response_document_error_category") == "data_not_returned":
+        if (report.get("response_document_error_category") == "data_not_returned"
+                or flag("mdl_requested_country_error_data_not_returned")):
             return "authenticated_reply_data_not_disclosed"
-        if flag("response_document_errors_present"):
+        if flag("response_document_errors_present") or flag("mdl_requested_country_error_present"):
             return "authenticated_reply_document_error"
         if report.get("response_document_count_category") == "one":
             return "authenticated_document_observed_not_verified"
