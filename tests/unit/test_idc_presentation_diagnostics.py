@@ -75,3 +75,21 @@ def test_missing_permission_does_not_start_transport(monkeypatch):
     report = candidate.probe_candidate(b"synthetic", consent=False, allow_candidate=True)
     assert report["presentation_stage"] == "not_started"
     transport.assert_not_awaited()
+
+
+@pytest.mark.parametrize("not_returned, expected", [
+    (True, "authenticated_reply_data_not_disclosed"),
+    (False, "authenticated_reply_document_error"),
+])
+def test_item_error_overrides_successful_document_status(not_returned, expected):
+    report = {
+        "encrypted_reply_authenticated": True,
+        "response_status_code": 0,
+        "response_document_count_category": "one",
+        "response_document_error_category": "absent",
+        "response_document_errors_present": False,
+        "mdl_requested_country_error_present": True,
+        "mdl_requested_country_error_data_not_returned": not_returned,
+        "mdl_issuing_country_present": False,
+    }
+    assert summarize_presentation(report) == expected
