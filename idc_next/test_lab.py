@@ -441,5 +441,118 @@ class ReferenceTests(unittest.TestCase):
         self.assertFalse(report["production_write_allowed"])
 
 
+class MultipazProbeTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        try:
+            import multipaz_probe
+        except ImportError:
+            self.skipTest("Install requirements-hardware.txt")
+        self.probe = multipaz_probe
+
+    def response(self, *, denied=False, unexpected=False):
+        doc = {"docType": self.probe._DOC}
+        if denied:
+            doc["errors"] = {self.probe._NS: {self.probe._ELEMENT: 0}}
+        else:
+            items = [cbor2.CBORTag(24, cbor2.dumps({
+                "elementIdentifier": self.probe._ELEMENT, "elementValue": "ZZ",
+            }))]
+            if unexpected:
+                items.append(cbor2.CBORTag(24, cbor2.dumps({
+                    "elementIdentifier": "family_name", "elementValue": "PRIVATE_TEST_SENTINEL",
+                })))
+            doc["issuerSigned"] = {"nameSpaces": {self.probe._NS: items}}
+        return cbor2.dumps({"version": "1.0", "status": 0, "documents": [doc]})
+
+    async def test_request_only_one_nonretained_attribute(self):
+        from session_crypto import decode
+        request = decode(self.probe.make_request())
+        items = decode(request["docRequests"][0]["itemsRequest"].value)
+        self.assertEqual(items, {"docType": self.probe._DOC,
+                                 "nameSpaces": {self.probe._NS: {"issuing_country": False}}})
+
+    async def test_response_only_categorical(self):
+        report = self.probe.inspect_response(self.response())
+        self.assertTrue(report["requested_item_present"])
+        self.assertNotIn("ZZ", repr(report))
+
+    async def test_denied_disclosure(self):
+        report = self.probe.inspect_response(self.response(denied=True))
+        self.assertTrue(report["requested_item_not_returned"])
+        self.assertFalse(report["requested_item_present"])
+
+    async def test_unexpected_attribute_not_exposed(self):
+        report = self.probe.inspect_response(self.response(unexpected=True))
+        self.assertTrue(report["unexpected_items_present"])
+        self.assertNotIn("PRIVATE_TEST_SENTINEL", repr(report))
+
+    async def test_requires_test_wallet_and_consent(self):
+        from unittest.mock import AsyncMock
+        with patch("multipaz_probe._find_device", new_callable=AsyncMock) as finder:
+            for consent, wallet in ((False, True), (True, False)):
+                report = await self.probe.probe(b"invalid", consent=consent, test_wallet=wallet)
+                self.assertFalse(report["attribute_request_sent"])
+            finder.assert_not_awaited()
+
+    async def test_full_mock_gatt_exchange(self):
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock
+        from fragment_transport import Assembly, fragment
+        from hardware import _REQUIRED
+        from session_crypto import _fixture, _holder, decode
+
+        key, engagement, raw = _fixture()
+        owner = self
+        callbacks = {}
+        assembly = Assembly()
+        chars = {name: SimpleNamespace(uuid=uid, properties=list(properties))
+                 for name, (uid, properties) in _REQUIRED.items()}
+        states = []
+
+        class Client:
+            def __init__(self, _device, timeout):
+                self.is_connected = False
+                self.services = SimpleNamespace(get_service=lambda _: SimpleNamespace(
+                    characteristics=list(chars.values())))
+
+            async def connect(self):
+                self.is_connected = True
+
+            async def disconnect(self):
+                self.is_connected = False
+
+            async def start_notify(self, char, callback):
+                callbacks[char.uuid] = callback
+
+            async def stop_notify(self, char):
+                callbacks.pop(char.uuid)
+
+            async def write_gatt_char(self, char, data, response=False):
+                if char is chars["state"]:
+                    states.append(data)
+                    return
+                packet = assembly.feed(data)
+                if packet is None:
+                    return
+                env = decode(packet)
+                holder = _holder(key, engagement, env["eReaderKey"].value)
+                owner.assertEqual(holder.open(env["data"]), owner.probe.make_request())
+                result = cbor2.dumps({"data": holder.seal(owner.response())})
+                rx = chars["server_to_client"]
+                for frame in fragment(result):
+                    callbacks[rx.uuid](rx, bytearray(frame))
+
+        with patch.dict("sys.modules", {"bleak": SimpleNamespace(BleakClient=Client)}), patch(
+            "multipaz_probe._find_device", AsyncMock(return_value=object())
+        ):
+            report = await self.probe.probe(raw, consent=True, test_wallet=True)
+        self.assertEqual(report["status"], "test_attribute_observed_not_verified")
+        self.assertTrue(report["encrypted_reply_authenticated"])
+        self.assertTrue(report["connection_closed"])
+        self.assertFalse(report["production_write_allowed"])
+        self.assertEqual(states, [b"\x01", b"\x02"])
+        self.assertEqual(callbacks, {})
+
+
 if __name__ == "__main__":
     unittest.main()
