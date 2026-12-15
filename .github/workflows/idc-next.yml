@@ -34,3 +34,4 @@ jobs:
       - run: python app.py --crypto-denied-demo
       - run: python app.py --transport-demo
       - run: python app.py --transport-denied-demo
+      - run: python app.py --reference-check
