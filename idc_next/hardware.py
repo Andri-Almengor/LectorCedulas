@@ -47,7 +47,7 @@ def parse_engagement(raw: bytes) -> Engagement:
         decoded = base64.b64decode(body + b"=" * (-len(body) % 4), altchars=b"-_", validate=True)
         stream = io.BytesIO(decoded)
         root = cbor2.CBORDecoder(
-            stream, allow_duplicate_keys=False, allow_indefinite=False, max_depth=16,
+            stream, allow_duplicate_keys=False, allow_indefinite=False, max_depth=16, read_size=1,
         ).decode()
         if stream.read(1):
             raise ValueError("trailing_cbor")
