@@ -300,5 +300,100 @@ class CryptoTests(unittest.TestCase):
         self.assertNotEqual(first, second)
 
 
+class FragmentTests(unittest.TestCase):
+    def test_single_and_exact_boundary(self):
+        from fragment_transport import fragment
+        self.assertEqual(fragment(b"x" * 19), (b"\x00" + b"x" * 19,))
+        self.assertEqual(fragment(b"x" * 20), (b"\x01" + b"x" * 19, b"\x00x"))
+
+    def test_round_trip_multiple_sizes(self):
+        from fragment_transport import Assembly, fragment
+        for capacity in (2, 20, 185, 512):
+            for size in (1, 19, 20, 255, 1024):
+                data = bytes(i % 256 for i in range(size))
+                frames = fragment(data, capacity=capacity)
+                receiver = Assembly()
+                for frame in frames[:-1]:
+                    self.assertIsNone(receiver.feed(frame))
+                self.assertEqual(receiver.feed(frames[-1]), data)
+
+    def test_bad_capacity_and_empty_message(self):
+        from fragment_transport import fragment
+        for capacity in (True, 1, 513):
+            with self.assertRaises(ValueError):
+                fragment(b"x", capacity=capacity)
+        with self.assertRaises(ValueError):
+            fragment(b"")
+
+    def test_malformed_frame_invalidates_assembly(self):
+        from fragment_transport import Assembly
+        for frame in (b"", b"\x00", b"\x02x", b"\x00" + b"x" * 512):
+            receiver = Assembly()
+            with self.assertRaises(ValueError):
+                receiver.feed(frame)
+            with self.assertRaises(ValueError):
+                receiver.feed(b"\x00x")
+
+    def test_limit_rejects_partial_message(self):
+        from fragment_transport import Assembly
+        receiver = Assembly(limit=3)
+        self.assertIsNone(receiver.feed(b"\x01ab"))
+        with self.assertRaises(ValueError):
+            receiver.feed(b"\x00cd")
+
+    def test_extra_fragment_after_final_rejected(self):
+        from fragment_transport import Assembly
+        receiver = Assembly()
+        self.assertEqual(receiver.feed(b"\x00x"), b"x")
+        with self.assertRaises(ValueError):
+            receiver.feed(b"\x00y")
+
+
+class FragmentExchangeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_incomplete_message_times_out(self):
+        import asyncio
+        from fragment_transport import receive
+        queue = asyncio.Queue()
+        queue.put_nowait(b"\x01partial")
+        with self.assertRaises((TimeoutError, asyncio.TimeoutError)):
+            await receive(queue, timeout=0.01)
+
+    async def test_closed_link_aborts(self):
+        import asyncio
+        from fragment_transport import receive
+        queue = asyncio.Queue()
+        queue.put_nowait(b"\x01partial")
+        queue.put_nowait(None)
+        with self.assertRaises(ConnectionError):
+            await receive(queue)
+
+    async def test_fragmented_crypto_exchange(self):
+        from fragment_transport import simulate_fragmented_exchange
+        try:
+            import session_crypto  # noqa: F401
+        except ImportError:
+            self.skipTest("Install requirements-hardware.txt")
+        report = await simulate_fragmented_exchange(consent=True)
+        self.assertGreater(report["request_fragments"], 1)
+        self.assertGreater(report["response_fragments"], 1)
+        self.assertTrue(report["request_authenticated"])
+        self.assertTrue(report["response_authenticated"])
+        self.assertFalse(report["physical_ble_exchange"])
+        self.assertFalse(report["verified_identity"])
+        self.assertFalse(report["production_write_allowed"])
+
+    async def test_fragmented_denial(self):
+        from fragment_transport import simulate_fragmented_exchange
+        try:
+            import session_crypto  # noqa: F401
+        except ImportError:
+            self.skipTest("Install requirements-hardware.txt")
+        report = await simulate_fragmented_exchange(consent=False)
+        self.assertTrue(report["response_authenticated"])
+        self.assertFalse(report["simulated_disclosure"])
+        self.assertFalse(report["real_attributes_received"])
+        self.assertEqual(report["status"], "fragmented_disclosure_denied")
+
+
 if __name__ == "__main__":
     unittest.main()
