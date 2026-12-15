@@ -103,7 +103,7 @@ de aplicaciones oficiales ni reutilizar credenciales no destinadas a DMS.
 
 ## Pruebas
 
-44 casos: 7 de demo, 7 de forma QR, 6 de GATT simulado, 10 de sesión cifrada 10 de transporte simulado y 4 de referencia independiente. Si faltan cbor2 o cryptography, las pruebas dependientes se omiten, no se cuentan como aprobadas. BLE/COM e interfaz
+50 casos: 7 de demo, 7 de forma QR, 6 de GATT simulado, 10 de sesión cifrada 10 de transporte simulado y 4 de referencia independiente y 6 del lector de pruebas externo. Si faltan cbor2 o cryptography, las pruebas dependientes se omiten, no se cuentan como aprobadas. BLE/COM e interfaz
 gráfica requieren prueba física Windows. No fusionar automáticamente.
 
 
@@ -205,3 +205,48 @@ del titular. No se envían nuevas solicitudes reales sin conocer el perfil
 y las condiciones de divulgación. Próximo hito significativo: un segundo
 proveedor de pruebas con credenciales ficticias y consentimiento real,
 o la interfaz oficialmente autorizada para IDC.
+
+
+## Sexta etapa — interoperabilidad con Multipaz TestApp
+
+El operador confirmó 44 pruebas aprobadas (0.095 s), y todos los indicadores
+del vector ISO D.5.1 fueron verdaderos.
+
+Este módulo independiente, multipaz_probe.py, permite un intercambio BLE
+físico con una credencial mDL ficticia de Multipaz TestApp. No se utiliza
+con IDC real. Solicita únicamente issuing_country, sin retención; no
+muestra su valor ni ninguna otra información del documento, y no acredita
+identidad. El operador debe confirmar que la credencial es de prueba y
+autorizar la divulgación en el teléfono; la confirmación CLI no demuestra
+consentimiento del titular. Si no aparece o se rechaza, cancelar y no
+repetir automáticamente. El informe distingue sesión cifrada de recepción
+del atributo. No se suplantan lectores ni certificados.
+
+Preparación en Android:
+- Descargar Multipaz TestApp (no Wallet) desde https://apps.multipaz.org/.
+- Permitir Bluetooth/dispositivos cercanos. En Document Store, crear
+  documentos de prueba en Platform Secure Area; usar la mDL de prueba.
+- En Settings, ISO mdoc Transports (QR and NFC Static Handover), seleccionar
+  Peripheral server mode y desactivar Central client mode y L2CAP si aparece.
+- Abrir ISO mdoc Proximity Sharing y generar el QR de presentación.
+  Los nombres de opciones pueden variar por versión.
+
+Referencias: https://developer.multipaz.org/contributing/testing/ y
+https://github.com/openwallet-foundation/multipaz/issues/1819.
+
+Cerrar la app IDC oficial y el lector principal. Desde idc_next:
+```cmd
+python -m unittest -v test_lab
+python multipaz_probe.py --port COM5 --test-wallet --consent
+```
+
+Usar solo el QR de Multipaz y autorizar únicamente el país emisor. El
+resultado esperado es test_attribute_observed_not_verified. Si devuelve
+test_attribute_not_disclosed, holder_ended o probe_timeout, registrar
+el resultado; no inferir el motivo ni insistir. No usar una IDC real con
+este módulo. El límite de mensaje es 64 KiB fragmentado, 32 KiB para CBOR;
+se usa capacidad conservadora de 20 bytes y espera de 45 s de respuesta.
+No hay pruebas físicas con Multipaz todavía: se añaden 6 casos, incluido
+un GATT simulado completo, y se esperan 50 pruebas aprobadas.
+La compatibilidad con la IDC y el perfil/autorización del TSE siguen
+pendientes. No fusionar a producción.
