@@ -1,0 +1,37 @@
+name: IDC Next independent lab
+on:
+  pull_request:
+    paths:
+      - 'idc_next/**'
+      - '.github/workflows/idc-next.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lab:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+        python: ['3.12', '3.13']
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: idc_next
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install -r requirements-hardware.txt
+      - run: python -m compileall -q .
+      - run: python -m unittest -v test_lab
+      - run: python app.py --demo
+      - run: python app.py --readiness
+      - run: python app.py --crypto-demo
+      - run: python app.py --crypto-denied-demo
+      - run: python app.py --transport-demo
+      - run: python app.py --transport-denied-demo
+      - run: python app.py --reference-check
