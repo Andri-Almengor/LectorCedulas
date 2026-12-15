@@ -103,7 +103,7 @@ de aplicaciones oficiales ni reutilizar credenciales no destinadas a DMS.
 
 ## Pruebas
 
-30 casos: 7 de demo, 7 de forma QR con cbor2, 6 de GATT simulado y 10 de sesión cifrada. Si faltan cbor2 o cryptography, las pruebas dependientes se omiten, no se cuentan como aprobadas. BLE/COM e interfaz
+40 casos: 7 de demo, 7 de forma QR, 6 de GATT simulado, 10 de sesión cifrada y 10 de transporte simulado. Si faltan cbor2 o cryptography, las pruebas dependientes se omiten, no se cuentan como aprobadas. BLE/COM e interfaz
 gráfica requieren prueba física Windows. No fusionar automáticamente.
 
 
@@ -147,7 +147,7 @@ python app.py --crypto-demo
 python app.py --crypto-denied-demo
 ```
 
-30 pruebas esperadas; 10 nuevas aún no confirmadas en Windows. El simulador
+El operador confirmó 30 pruebas aprobadas (0.089 s), intercambio sintético y preflight de QR real. El simulador
 no usa BLE, no solicita información real y no almacena datos. La negativa
 simulada autentica el transporte pero no divulga campos.
 
@@ -161,3 +161,24 @@ python app.py --port COM5 --consent --session-preflight
 No conecta al teléfono ni transmite solicitudes. No reutilizar la misma
 sesión para una nueva lectura. La divulgación real, ReaderAuth, el perfil
 oficial y la verificación de identidad siguen pendientes.
+
+
+## Cuarta etapa — transporte fragmentado
+
+Se añade fragment_transport.py con el indicador de continuación/final
+de ISO 18013-5, límites de longitud, ensamblado de una sola vez y plazo
+global de recepción. El intercambio cifrado utiliza colas en memoria,
+sin radio BLE ni solicitudes a credenciales reales. El tamaño de prueba
+es 20 bytes por fragmento, no una medición de MTU del dispositivo.
+
+```cmd
+python -m unittest -v test_lab
+python app.py --transport-demo
+python app.py --transport-denied-demo
+```
+
+40 pruebas esperadas; las 10 nuevas aún no están confirmadas en Windows.
+No es una prueba de intercambio BLE físico ni de consentimiento real.
+La integración de la transmisión física y el perfil autorizado del TSE
+siguen pendientes. No se repite la solicitud real previamente no divulgada.
+Referencia de fragmentación: ISO/IEC 18013-5:2021, sección 8.3.3.1.1.
