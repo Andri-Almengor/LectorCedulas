@@ -17,8 +17,8 @@ Esta primera entrega es un laboratorio funcional, NO un lector IDC real
 completo. La interfaz muestra exclusivamente datos ficticios. El diagnóstico
 de hardware reconoce la forma de DeviceEngagement y observa anuncios BLE;
 puede examinar metadatos GATT sin leer ni escribir características,
-pero no solicita atributos al teléfono. No valida el punto de
-curva, firmas o autenticidad. No guarda QR, identificadores, nombres,
+pero no solicita atributos al teléfono. El diagnóstico de sesión local puede validar el punto de curva y derivar
+claves efímeras; no verifica firmas ni autenticidad de la identidad. No guarda QR, identificadores, nombres,
 fotografías ni credenciales. No escribe a formularios. No tiene API online.
 
 ## Arranque en Windows
@@ -103,8 +103,7 @@ de aplicaciones oficiales ni reutilizar credenciales no destinadas a DMS.
 
 ## Pruebas
 
-20 casos: 7 de demo, 7 de forma QR con cbor2 y 6 de GATT simulado. Si falta cbor2,
-los de QR se omiten, no se cuentan como aprobados. BLE/COM e interfaz
+30 casos: 7 de demo, 7 de forma QR con cbor2, 6 de GATT simulado y 10 de sesión cifrada. Si faltan cbor2 o cryptography, las pruebas dependientes se omiten, no se cuentan como aprobadas. BLE/COM e interfaz
 gráfica requieren prueba física Windows. No fusionar automáticamente.
 
 
@@ -124,5 +123,41 @@ No revela identificadores del teléfono ni del servicio. No es autenticación
 de identidad. El perfil de divulgación y la autorización oficial siguen
 pendientes. Si falla, no reintentar automáticamente.
 
-Se añaden 6 pruebas simuladas (20 en total). El resultado físico GATT
-y las nuevas pruebas todavía deben confirmarse.
+Se añaden 6 pruebas simuladas (20 en total). El operador confirmó 20 pruebas aprobadas (0.101 s), GATT completo y desconexión correcta.
+
+
+## Tercera etapa — núcleo de sesión
+
+Implementación independiente de ECDH P-256, HKDF-SHA-256 y AES-256-GCM
+con claves y nonces separados por dirección. Conserva los bytes de engagement
+y construye el transcript QR. Cada objeto de laboratorio permite un solo
+mensaje por dirección; ante un intento de descifrado inválido se consume
+la recepción y se debe crear una sesión nueva.
+
+Referencia conceptual: ISO/IEC 18013-5:2021, cláusula 9.1.1 y 9.1.5.
+La simulación prueba dos extremos locales, no constituye certificación
+de conformidad ni un vector independiente de interoperabilidad ISO.
+
+Instalar la nueva dependencia y ejecutar:
+
+```cmd
+python -m pip install -r requirements-hardware.txt
+python -m unittest -v test_lab
+python app.py --crypto-demo
+python app.py --crypto-denied-demo
+```
+
+30 pruebas esperadas; 10 nuevas aún no confirmadas en Windows. El simulador
+no usa BLE, no solicita información real y no almacena datos. La negativa
+simulada autentica el transporte pero no divulga campos.
+
+Opcional, con titular presente y consentimiento: escanear un QR nuevo para
+validar su clave pública efímera y derivar claves locales.
+
+```cmd
+python app.py --port COM5 --consent --session-preflight
+```
+
+No conecta al teléfono ni transmite solicitudes. No reutilizar la misma
+sesión para una nueva lectura. La divulgación real, ReaderAuth, el perfil
+oficial y la verificación de identidad siguen pendientes.
