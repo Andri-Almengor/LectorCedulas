@@ -103,7 +103,7 @@ de aplicaciones oficiales ni reutilizar credenciales no destinadas a DMS.
 
 ## Pruebas
 
-40 casos: 7 de demo, 7 de forma QR, 6 de GATT simulado, 10 de sesión cifrada y 10 de transporte simulado. Si faltan cbor2 o cryptography, las pruebas dependientes se omiten, no se cuentan como aprobadas. BLE/COM e interfaz
+44 casos: 7 de demo, 7 de forma QR, 6 de GATT simulado, 10 de sesión cifrada 10 de transporte simulado y 4 de referencia independiente. Si faltan cbor2 o cryptography, las pruebas dependientes se omiten, no se cuentan como aprobadas. BLE/COM e interfaz
 gráfica requieren prueba física Windows. No fusionar automáticamente.
 
 
@@ -177,8 +177,31 @@ python app.py --transport-demo
 python app.py --transport-denied-demo
 ```
 
-40 pruebas esperadas; las 10 nuevas aún no están confirmadas en Windows.
+El operador confirmó 40 pruebas aprobadas (0.093 s), intercambio fragmentado y denegación simulada.
 No es una prueba de intercambio BLE físico ni de consentimiento real.
 La integración de la transmisión física y el perfil autorizado del TSE
 siguen pendientes. No se repite la solicitud real previamente no divulgada.
 Referencia de fragmentación: ISO/IEC 18013-5:2021, sección 8.3.3.1.1.
+
+
+## Quinta etapa — comparación independiente
+
+El anexo D.5.1 de ISO/IEC 18013-5:2021 (pp. 127 y 129 impresas)
+publica un ejemplo criptográfico. El fixture local contiene solo valores
+de prueba públicos. Se comparan el secreto ECDH y SKReader/SKDevice
+con sus valores esperados publicados, en ambos roles. El transcript
+de ese ejemplo corresponde a NFC, no QR; se valida la derivación común.
+La prueba QR adicional valida únicamente la forma CBOR con bytes ficticios.
+
+```cmd
+python -m unittest -v test_lab
+python app.py --reference-check
+```
+
+44 casos esperados. El vector publicado se comprobó también con un cálculo
+independiente HMAC-SHA-256, pero las 4 nuevas pruebas integradas requieren
+ejecución. Este resultado no prueba interoperabilidad física ni autorización
+del titular. No se envían nuevas solicitudes reales sin conocer el perfil
+y las condiciones de divulgación. Próximo hito significativo: un segundo
+proveedor de pruebas con credenciales ficticias y consentimiento real,
+o la interfaz oficialmente autorizada para IDC.
