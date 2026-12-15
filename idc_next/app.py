@@ -88,11 +88,13 @@ def main() -> int:
     mode.add_argument("--ports", action="store_true")
     mode.add_argument("--port")
     parser.add_argument("--consent", action="store_true", help="Titular presente autoriza inspección QR local.")
-    parser.add_argument("--observe-ble", action="store_true", help="Observa solamente el servicio anunciado.")
+    ble_mode = parser.add_mutually_exclusive_group()
+    ble_mode.add_argument("--observe-ble", action="store_true", help="Observa solamente el servicio anunciado.")
+    ble_mode.add_argument("--inspect-gatt", action="store_true", help="Conecta y examina metadatos GATT.")
     parser.add_argument("--baudrate", type=int, default=9600)
     args = parser.parse_args()
-    if args.observe_ble and not args.port:
-        parser.error("--observe-ble requiere --port")
+    if (args.observe_ble or args.inspect_gatt) and not args.port:
+        parser.error("La prueba BLE/GATT requiere --port")
     if args.port and not args.consent:
         parser.error("--port requiere consentimiento explícito del titular")
     try:
@@ -107,11 +109,13 @@ def main() -> int:
             from serial.tools.list_ports import comports
             report = {"ports": [p.device for p in comports()]}
         elif args.port:
-            from hardware import capture_com, observe_service, parse_engagement
+            from hardware import capture_com, inspect_gatt, observe_service, parse_engagement
             print("Escanee un QR nuevo autorizado; no se guardará ni mostrará su contenido.", flush=True)
             engagement = parse_engagement(capture_com(args.port, args.baudrate))
             report = engagement.report()
-            if args.observe_ble:
+            if args.inspect_gatt:
+                report = asyncio.run(inspect_gatt(engagement, consent=args.consent))
+            elif args.observe_ble:
                 report["directed_ble_advertisement_observed"] = asyncio.run(observe_service(engagement))
             report["attribute_request_sent"] = False
         else:
